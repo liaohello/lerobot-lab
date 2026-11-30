@@ -1,0 +1,92 @@
+# Copyright 2024 The HuggingFace Inc. team. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Local datasets, training and evaluation output, and test runs
+/data/
+/outputs/
+/tests/outputs/
+/.trackio/
+/logs/
+/tmp/
+*.log
+*.part
+
+# Keep test fixtures in tests/artifacts/ and robot assets in version control.
+
+# Python environments and local secrets. Keep uv.lock in version control.
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.key
+.venv
+/env/
+/venv/
+/env.bak/
+/venv.bak/
+/.python-version
+__pypackages__/
+
+# Packaging and documentation builds
+/build/
+/dist/
+/sdist/
+/wheels/
+/.eggs/
+*.egg-info/
+.installed.cfg
+*.egg
+/MANIFEST
+/docs/_build/
+
+# Python and tool caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.pyd
+.cache/
+.ruff_cache/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.ipynb_checkpoints/
+
+# Testing and coverage
+/htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.pytest_cache/
+.hypothesis/
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+
+# Local editor and OS files
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local development and cluster jobs
+/.dev/
+/nautilus/*.yaml
+/sbatch*.sh
