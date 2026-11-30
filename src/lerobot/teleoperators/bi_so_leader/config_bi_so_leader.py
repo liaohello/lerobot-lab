@@ -17,7 +17,7 @@
 from dataclasses import dataclass
 
 from ..config import TeleoperatorConfig
-from ..so_leader import SOLeaderConfig
+from ..so_leader import SOLeaderTeleopConfig
 
 
 @TeleoperatorConfig.register_subclass("bi_so_leader")
@@ -25,5 +25,5 @@ from ..so_leader import SOLeaderConfig
 class BiSOLeaderConfig(TeleoperatorConfig):
     """Configuration class for Bi SO Leader teleoperators."""
 
-    left_arm_config: SOLeaderConfig
-    right_arm_config: SOLeaderConfig
+    left_arm_config: SOLeaderTeleopConfig
+    right_arm_config: SOLeaderTeleopConfig

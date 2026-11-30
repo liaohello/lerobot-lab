@@ -35,6 +35,12 @@ class SOFollowerConfig:
     # names to the max_relative_target value for that motor.
     max_relative_target: float | dict[str, float] | None = None
 
+    # Optional fixed workspace relative to the first observed pose before sending an action.
+    max_position_deviation: float | dict[str, float] | None = None
+
+    # Shrink both ends of the calibrated command range by this margin. Zero uses the measured range.
+    calibration_range_margin: float | dict[str, float] | None = None
+
     # cameras
     cameras: dict[str, CameraConfig] = field(default_factory=dict)
 

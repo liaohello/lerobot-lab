@@ -23,8 +23,9 @@ from lerobot.lerobot_types import RobotAction, RobotObservation
 from lerobot.motors import Motor, MotorNormMode, SerialMotorsBus
 from lerobot.utils.decorators import check_if_already_connected, check_if_not_connected
 
+from ..calibration_limits import ensure_within_calibrated_range
 from ..robot import Robot
-from ..utils import ensure_safe_goal_position
+from ..utils import ensure_safe_goal_position, ensure_safe_position_deviation
 from .config_so_follower import SOFollowerRobotConfig
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,25 @@ class SOFollower(Robot):
             calibration=self.calibration,
         )
         self.cameras = make_cameras_from_configs(config.cameras)
+        self._position_origin: dict[str, float] | None = None
+        self._calibration_limits = self._build_calibration_limits()
+
+    def _build_calibration_limits(self) -> dict[str, tuple[float, float]]:
+        """Convert the measured encoder endpoints into the bus's command units."""
+        limits: dict[str, tuple[float, float]] = {}
+        for name, calibration in (self.bus.calibration or {}).items():
+            if name not in self.bus.motors:
+                continue
+            motor_id = self.bus.motors[name].id
+            low = self.bus._normalize({motor_id: calibration.range_min})[motor_id]
+            high = self.bus._normalize({motor_id: calibration.range_max})[motor_id]
+            limits[name] = (min(low, high), max(low, high))
+        return limits
+
+    def refresh_safety_limits(self) -> None:
+        """Reset the startup pose and refresh the bounds after device setup."""
+        self._position_origin = None
+        self._calibration_limits = self._build_calibration_limits()
 
     @property
     def _motors_ft(self) -> dict[str, type]:
@@ -121,6 +141,7 @@ class SOFollower(Robot):
             )
             self.calibrate()
 
+        self.refresh_safety_limits()
         for cam in self.cameras.values():
             cam.connect()
 
@@ -140,6 +161,7 @@ class SOFollower(Robot):
         self.calibration = self.bus.record_calibration("position", full_turn_motors=["wrist_roll"])
         self.bus.write_calibration(self.calibration)
         self._save_calibration()
+        self.refresh_safety_limits()
         print("Calibration saved to", self.calibration_fpath)
 
     def configure(self) -> None:
@@ -188,9 +210,8 @@ class SOFollower(Robot):
     def send_action(self, action: RobotAction) -> RobotAction:
         """Command arm to move to a target joint configuration.
 
-        The relative action magnitude may be clipped depending on the configuration parameter
-        `max_relative_target`. In this case, the action sent differs from original action.
-        Thus, this function always returns the action actually sent.
+        The startup workspace, calibrated range, and per-step limits can clip
+        the target. The returned position is the target actually sent.
 
         Raises:
             RobotDeviceNotConnectedError: if robot is not connected.
@@ -201,12 +222,28 @@ class SOFollower(Robot):
 
         goal_pos = {key.removesuffix(".pos"): val for key, val in action.items() if key.endswith(".pos")}
 
-        # Cap goal position when too far away from present position.
-        # /!\ Slower fps expected due to reading from the follower.
-        if self.config.max_relative_target is not None:
+        workspace_limit = self.config.max_position_deviation
+        relative_limit = self.config.max_relative_target
+        needs_origin = workspace_limit is not None and self._position_origin is None
+        present_pos = None
+        if relative_limit is not None or needs_origin:
             present_pos = self.bus.sync_read("Present_Position", num_retry=self.config.num_read_retries)
+        if needs_origin:
+            assert present_pos is not None
+            self._position_origin = dict(present_pos)
+        if workspace_limit is not None:
+            assert self._position_origin is not None
+            goal_origin_pos = {key: (goal, self._position_origin[key]) for key, goal in goal_pos.items()}
+            goal_pos = ensure_safe_position_deviation(goal_origin_pos, workspace_limit)
+        if self.config.calibration_range_margin is not None:
+            goal_pos = ensure_within_calibrated_range(
+                goal_pos, self._calibration_limits, self.config.calibration_range_margin
+            )
+        # An arm moved outside the allowed range still has to recover in bounded steps.
+        if relative_limit is not None:
+            assert present_pos is not None
             goal_present_pos = {key: (g_pos, present_pos[key]) for key, g_pos in goal_pos.items()}
-            goal_pos = ensure_safe_goal_position(goal_present_pos, self.config.max_relative_target)
+            goal_pos = ensure_safe_goal_position(goal_present_pos, relative_limit)
 
         # Send goal position to the arm
         self.bus.sync_write("Goal_Position", goal_pos)
@@ -215,6 +252,7 @@ class SOFollower(Robot):
     @check_if_not_connected
     def disconnect(self):
         self.bus.disconnect(self.config.disable_torque_on_disconnect)
+        self._position_origin = None
         for cam in self.cameras.values():
             cam.disconnect()
 

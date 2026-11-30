@@ -170,3 +170,18 @@ def ensure_safe_goal_position(
         )
 
     return safe_goal_positions
+
+
+def ensure_safe_position_deviation(
+    goal_origin_pos: dict[str, tuple[float, float]], max_position_deviation: float | dict[str, float]
+) -> dict[str, float]:
+    """Clamp targets around the fixed startup pose of each commanded joint."""
+    if isinstance(max_position_deviation, dict):
+        if goal_origin_pos.keys() != max_position_deviation.keys():
+            raise ValueError("max_position_deviation keys must match the commanded joints.")
+        values = tuple(max_position_deviation.values())
+    else:
+        values = (max_position_deviation,)
+    if any(isinstance(value, bool) or not 0 < value < float("inf") for value in values):
+        raise ValueError("max_position_deviation values must be positive and finite.")
+    return ensure_safe_goal_position(goal_origin_pos, max_position_deviation)
