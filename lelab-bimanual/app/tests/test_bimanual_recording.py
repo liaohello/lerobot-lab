@@ -123,6 +123,8 @@ def test_bimanual_rejects_shared_camera_device_and_requires_cameras():
 
 
 class _FakeSOFollower:
+    supports_position_hold = True
+
     def __init__(self, config):
         self.config = config
         self.id = config.id

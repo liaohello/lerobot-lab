@@ -15,10 +15,7 @@ dependencies = [
     "websockets>=15.0.1",
     "uvicorn>=0.24.0",
     "psutil>=5.9.0",
-    # Keep the UI/API on the same LeRobot generation as the bundled source.
-    # Deployment installs the sibling LeRobot checkout editable so Jetson and
-    # the training server execute the exact same control/data code.
-    "lerobot[core_scripts,feetech,training]>=0.6.2,<0.7.0",
+    "lerobot[core_scripts,feetech,training]==0.7.0",
     # Windows-only: real DirectShow camera names for /available-cameras so the
     # frontend can match a camera to its browser deviceId (issues #12, #16).
     # Guarded by try/except at the call site, so its absence degrades gracefully.
@@ -37,15 +34,8 @@ test = [
     "httpx>=0.27",
 ]
 
-# LeRobot is never installed from GitHub or PyPI: Jetson, Windows and the
-# training server must run byte-identical control and data code, including the
-# local SO-101 safety limits (`max_relative_target`/`max_position_deviation`).
-# `../lerobot` is the canonical sibling checkout name in both layouts:
-#   * development: embodied_intelligence_proj/{lelab,lerobot-main} plus a
-#     `lerobot` junction/dir-symlink (deploy/windows/link-lerobot.ps1);
-#   * deployed stack: ~/Desktop/lelab/{app,lerobot}.
 [tool.uv.sources]
-lerobot = { path = "../lerobot", editable = true }
+lerobot = { path = "../..", editable = true }
 
 [project.scripts]
 lelab = "lelab.scripts.lelab:main"

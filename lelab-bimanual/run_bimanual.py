@@ -1,14 +1,15 @@
-"""Start the bundled LeLab bimanual application from an IDE or a terminal."""
+"""Start LeLab using the LeRobot source at the repository root."""
 
 import argparse
 import importlib.util
 import os
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 APP_SOURCE = ROOT / "app"
-LEROBOT_SOURCE = ROOT / "lerobot" / "src"
+LEROBOT_SOURCE = ROOT.parent / "src"
 
 
 def prepare_environment(data_root: Path) -> None:
@@ -33,6 +34,10 @@ def prepare_environment(data_root: Path) -> None:
     os.chdir(ROOT)
 
     print(f"Python: {sys.executable}", flush=True)
+    lerobot_version = version("lerobot")
+    if lerobot_version != "0.7.0":
+        raise RuntimeError(f"Use an interpreter with LeRobot 0.7.0 installed, found {lerobot_version}")
+    print(f"LeRobot version: {lerobot_version}", flush=True)
     for package, source_root in (("lelab", APP_SOURCE), ("lerobot", LEROBOT_SOURCE)):
         spec = importlib.util.find_spec(package)
         origin = Path(spec.origin).resolve() if spec and spec.origin else None

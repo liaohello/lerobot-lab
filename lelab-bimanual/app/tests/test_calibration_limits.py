@@ -1,39 +1,6 @@
-"""Tests for the calibrated-range joint guard in the LeRobot fork.
+"""Tests for the calibrated-range joint guard."""
 
-The module is loaded by file path: `lerobot.robots.__init__` pulls in the whole
-robot stack, while this helper is pure stdlib.
-"""
-
-from __future__ import annotations
-
-import importlib.util
-import sys
-from pathlib import Path
-
-import pytest
-
-_FORK_MODULE = (
-    Path(__file__).resolve().parents[2]
-    / "lerobot"
-    / "src"
-    / "lerobot"
-    / "robots"
-    / "calibration_limits.py"
-)
-
-
-def _load_module():
-    if not _FORK_MODULE.exists():  # pragma: no cover - layout guard
-        pytest.skip(f"LeRobot fork not found at {_FORK_MODULE}")
-    spec = importlib.util.spec_from_file_location("lelab_test_calibration_limits", _FORK_MODULE)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-ensure_within_calibrated_range = _load_module().ensure_within_calibrated_range
+from lerobot.robots.calibration_limits import ensure_within_calibrated_range
 
 _LIMITS = {
     "elbow_flex": (-97.7, 97.7),

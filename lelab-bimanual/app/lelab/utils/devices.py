@@ -83,12 +83,9 @@ def connect_recording_devices(robot: Any, teleop: Any) -> None:
 
         for device in leaves:
             device.bus.write_calibration(device.calibration)
-            # Rebuild the calibrated-range guard from the just-written
-            # calibration; SOFollower normally does this inside connect().
-            if hasattr(device, "_build_calibration_limits"):
-                with suppress(Exception):
-                    device._position_origin = None
-                    device._calibration_limits = device._build_calibration_limits()
+            refresh = getattr(device, "refresh_safety_limits", None)
+            if refresh is not None:
+                refresh()
 
         for camera in unique_cameras(leaves):
             camera.connect()
@@ -132,6 +129,11 @@ def _force_close_device_resources(device: Any, logger: logging.Logger) -> None:
     """Best-effort release for serial/camera resources after disconnect fails."""
 
     bus = getattr(device, "bus", None)
+    if getattr(bus, "is_connected", False):
+        try:
+            bus.disconnect()
+        except Exception as exc:
+            logger.warning("Failed to disconnect motor bus during cleanup: %s", exc)
     port_handler = getattr(bus, "port_handler", None)
     if port_handler is not None:
         with suppress(Exception):
