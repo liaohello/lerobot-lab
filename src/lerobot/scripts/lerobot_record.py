@@ -91,8 +91,10 @@ lerobot-record \\
 
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pprint import pformat
+from typing import Any
 
 from lerobot.cameras import CameraConfig  # noqa: F401
 from lerobot.cameras.opencv import OpenCVCameraConfig  # noqa: F401
@@ -250,6 +252,8 @@ def record_loop(
     display_mode: str = "rerun",
     display_compressed_images: bool = False,
     timer: CycleTimer | None = None,
+    cycle_callback: Callable[[dict[str, Any]], None] | None = None,
+    save_sent_action: bool = False,
 ) -> None:
     """Drive the robot from the teleoperator at *fps*, optionally recording each frame.
 
@@ -259,6 +263,10 @@ def record_loop(
     statistics span the whole session and are reported per episode.  Without it each
     call gets a private timer: identical pacing and identical slow-loop warnings, just
     no end-of-run summary, since a single phase has no run to summarise.
+
+    `cycle_callback` receives a same-cycle snapshot after the action is sent
+    and any frame is buffered. With `save_sent_action`, the dataset stores the
+    target returned by the robot instead of the teleoperator's processed target.
     """
     if dataset is not None and dataset.fps != fps:
         raise ValueError(f"The dataset fps should be equal to requested fps ({dataset.fps} != {fps}).")
@@ -297,19 +305,25 @@ def record_loop(
 
     no_action_count = 0
     timestamp = 0.0
+    episode_frame_index = 0
     start_episode_t = time.perf_counter()
     while timestamp < control_time_s:
         # Checked before `tick()`: this iteration is not a control tick, so it should not
         # be timed as one.
-        if events["exit_early"]:
+        if events["exit_early"] or events.get("stop_recording", False):
             events["exit_early"] = False
             break
 
+        cycle_started = time.perf_counter()
+        if cycle_callback is not None:
+            cycle_started_wall = time.time()
+            cycle_started_monotonic = time.monotonic()
         timer.tick()
 
         with timer.section("observe"):
             # Get robot observation
             obs = robot.get_observation()
+        observe_done = time.perf_counter()
 
         with timer.section("process_obs"):
             # Applies a pipeline to the raw robot observation, default is IdentityProcessor
@@ -349,6 +363,7 @@ def record_loop(
                         "This is likely to happen when resetting the environment without a teleop device. "
                         "The robot won't be at its rest position at the start of the next episode."
                     )
+        teleop_done = time.perf_counter()
 
         # Nothing to send and nothing to record, but the phase still has to be paced and
         # still has to end: `continue`ing straight past the tail of the loop body used to
@@ -359,18 +374,53 @@ def record_loop(
             continue
 
         with timer.section("send"):
-            # Send action to robot
-            # Action can eventually be clipped using `max_relative_target`,
-            # so action actually sent is saved in the dataset. action = postprocessor.process(action)
-            # TODO(steven, pepijn, adil): we should use a pipeline step to clip the action, so the sent action is the action that we input to the robot.
-            _sent_action = robot.send_action(robot_action_to_send)
+            sent_action = robot.send_action(robot_action_to_send)
+        send_done = time.perf_counter()
 
-        # Write to dataset
+        recorded_frame_index = None
         if dataset is not None:
             with timer.section("record"):
-                action_frame = build_dataset_frame(dataset.features, action_values, prefix=ACTION)
+                action_for_dataset = action_values
+                if save_sent_action:
+                    missing = action_values.keys() - sent_action.keys()
+                    if missing:
+                        raise ValueError(f"send_action() omitted recorded action keys: {sorted(missing)}")
+                    action_for_dataset = sent_action
+                action_frame = build_dataset_frame(dataset.features, action_for_dataset, prefix=ACTION)
                 frame = {**observation_frame, **action_frame, "task": single_task}
                 dataset.add_frame(frame)
+                recorded_frame_index = episode_frame_index
+                episode_frame_index += 1
+
+        if cycle_callback is not None:
+            record_done = time.perf_counter()
+            try:
+                cycle_callback(
+                    {
+                        "observation": obs_processed,
+                        "raw_action": dict(action_values),
+                        "sent_action": dict(sent_action),
+                        "recorded": dataset is not None,
+                        "frame_index": recorded_frame_index,
+                        "episode_index": dataset.num_episodes if dataset is not None else None,
+                        "standard_timestamp_s": (
+                            recorded_frame_index / fps if recorded_frame_index is not None else None
+                        ),
+                        "cycle_started_wall_s": cycle_started_wall,
+                        "cycle_started_monotonic_s": cycle_started_monotonic,
+                        "elapsed_s": cycle_started - start_episode_t,
+                        "fps": fps,
+                        "timings_ms": {
+                            "observe": (observe_done - cycle_started) * 1000.0,
+                            "process_obs": (teleop_done - observe_done) * 1000.0,
+                            "send": (send_done - teleop_done) * 1000.0,
+                            "record": (record_done - send_done) * 1000.0,
+                            "total": (record_done - cycle_started) * 1000.0,
+                        },
+                    }
+                )
+            except Exception:
+                logging.exception("Recording cycle callback failed")
 
         if display_data:
             with timer.section("telemetry"):
