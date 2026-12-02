@@ -78,13 +78,16 @@ class DatasetConfig:
     video_decoder_cache_size: int | None = None
     # Fraction of episodes held out per task for offline evaluation (0.0 = disabled).
     eval_split: float = 0.0
+    # Explicit held-out episode indices. The remaining loaded episodes are used for training.
+    eval_episodes: list[int] | None = None
 
     def __post_init__(self) -> None:
         if self.repo_type not in ("dataset", "bucket"):
             raise ValueError(f"repo_type must be 'dataset' or 'bucket', got {self.repo_type!r}")
-        if self.eval_split != 0.0 and self.streaming:
+        if (self.eval_split != 0.0 or self.eval_episodes is not None) and self.streaming:
             raise ValueError(
-                "eval_split requires map-style datasets and is not supported with dataset.streaming=true."
+                "eval_split and eval_episodes require map-style datasets and are not supported "
+                "with dataset.streaming=true."
             )
         if self.depth_output_unit not in (DEPTH_METER_UNIT, DEPTH_MILLIMETER_UNIT):
             raise ValueError(
@@ -92,6 +95,21 @@ class DatasetConfig:
             )
         if not (0.0 <= self.eval_split < 1.0):
             raise ValueError(f"eval_split must be in [0.0, 1.0), got {self.eval_split}")
+        if self.eval_episodes is not None:
+            if self.eval_split != 0.0:
+                raise ValueError("Set either eval_split or eval_episodes, not both.")
+            if not self.eval_episodes:
+                raise ValueError("eval_episodes must not be empty when provided.")
+            if any(episode < 0 for episode in self.eval_episodes):
+                raise ValueError("eval_episodes must be non-negative.")
+            if len(set(self.eval_episodes)) != len(self.eval_episodes):
+                raise ValueError("eval_episodes contains duplicates.")
+            overlap = sorted(set(self.episodes or []).intersection(self.eval_episodes))
+            if overlap:
+                raise ValueError(
+                    f"eval_episodes overlap with dataset.episodes: {overlap}. "
+                    "Leave dataset.episodes unset and let eval_episodes derive the training split."
+                )
         self.streaming_sampling_strategy = StreamingSamplingStrategy(self.streaming_sampling_strategy)
         if self.streaming_episode_pool_size is not None and self.streaming_episode_pool_size <= 0:
             raise ValueError("streaming_episode_pool_size must be positive")

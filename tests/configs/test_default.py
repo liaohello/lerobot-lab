@@ -108,3 +108,24 @@ def test_dataset_config_eval_split():
     DatasetConfig(repo_id="user/repo", repo_type="bucket", eval_split=0.1)
     with pytest.raises(ValueError, match="streaming"):
         DatasetConfig(repo_id="user/repo", streaming=True, eval_split=0.1)
+
+
+def test_dataset_config_eval_episodes_cli_round_trip() -> None:
+    config = draccus.parse(DatasetConfig, args=["--repo_id=owner/dataset", "--eval_episodes=[9,19,29]"])
+    assert config.eval_episodes == [9, 19, 29]
+    assert draccus.decode(DatasetConfig, draccus.encode(config)).eval_episodes == config.eval_episodes
+
+
+@pytest.mark.parametrize("episodes", [[], [-1], [1, 1]])
+def test_dataset_config_invalid_eval_episodes(episodes: list[int]) -> None:
+    with pytest.raises(ValueError, match="eval_episodes"):
+        DatasetConfig(repo_id="user/repo", eval_episodes=episodes)
+
+
+def test_dataset_config_eval_episodes_requires_map_style_and_exclusive_split() -> None:
+    with pytest.raises(ValueError, match="streaming"):
+        DatasetConfig(repo_id="user/repo", streaming=True, eval_episodes=[0])
+    with pytest.raises(ValueError, match="Set either eval_split or eval_episodes"):
+        DatasetConfig(repo_id="user/repo", eval_split=0.1, eval_episodes=[0])
+    with pytest.raises(ValueError, match="overlap"):
+        DatasetConfig(repo_id="user/repo", episodes=[0, 1], eval_episodes=[1])
